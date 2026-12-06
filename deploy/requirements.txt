@@ -2,8 +2,8 @@
 # Erzeugt aus backend/pdm.lock des Upstream-Releases (pdm export --prod).
 # Die Hash-Angaben aktivieren den Hash-Pruefmodus von pip automatisch.
 #
-# upstream-ref:            v1.329.0
-# upstream-commit:         f7c64006b1fc2231d195f374b25b7bba4a0c79ab
+# upstream-ref:            v1.340.2
+# upstream-commit:         76f85208e3847e3f6120b9dfbeb6b26ec740be3f
 # pdm-lock-content-hash:   sha256:86d6811998bb291de81399ef398c55dfa16df5d08ded9a8b91392964bf6b5567
 #
 # Bei einem neuen Release neu erzeugen:  tools/export-requirements.sh <tag-oder-commit>
