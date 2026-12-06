@@ -1,0 +1,43 @@
+[Unit]
+Description=OpenFarmPlanner - Django-Backend (Daphne/ASGI, lauscht nur auf 127.0.0.1:8000)
+Documentation=https://github.com/HatchetMan111/OpenFarmPlanner-Proxmox
+After=network-online.target
+Wants=network-online.target
+# Restart=always soll auch nach einer Crash-Serie nicht aufgeben.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=openfarmplanner
+Group=openfarmplanner
+WorkingDirectory=/opt/openfarmplanner/source/backend
+RuntimeDirectory=openfarmplanner
+Environment=PYTHONPATH=/opt/openfarmplanner/local
+Environment=PYTHONUNBUFFERED=1
+# Der Wrapper bestimmt ALLOWED_HOSTS/CSRF/PUBLIC_FRONTEND_URL aus der aktuellen
+# IP (uebersteht DHCP-Wechsel) und startet danach Daphne.
+ExecStart=/opt/openfarmplanner/local/start-daphne.sh
+Restart=always
+RestartSec=3
+# 022: hochgeladene Fotos muessen fuer nginx (www-data) lesbar sein.
+UMask=0022
+
+# Haertung: schreibbar sind nur die Daten und das Backend-Verzeichnis
+# (die SQLite-Datei db.sqlite3 liegt dort laut Upstream-Vorgabe).
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+ReadWritePaths=/var/lib/openfarmplanner /opt/openfarmplanner/source/backend
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,11 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# Harness-Arbeitsverzeichnisse und Logs
+test/.work/
+*.log
+.DS_Store
