@@ -20,8 +20,29 @@ EXTRA_FILE="${EXTRA_FILE:-/etc/openfarmplanner/extra-hosts.env}"
 OUT="$RUN_DIR/hosts.env"
 
 CT_NAME="$(hostname)"
-IPv4="$(hostname -I 2>/dev/null | tr ' \t' '\n' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+# Grube (Live 2026-12-07): `hostname -I` nutzt getifaddrs → Netlink. Mit
+# RestrictAddressFamilies ohne AF_NETLINK liefert es eine LEERE Liste, die IP
+# fiel auf 127.0.0.1 zurück und jeder LAN-Zugriff endete in HTTP 400
+# (DisallowedHost). Deshalb mehrere Wege, plus Warnung wenn alle scheitern.
+ipv4_from_hostname_i() {
+	hostname -I 2>/dev/null | tr ' \t' '\n' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true
+}
+ipv4_from_ip_cmd() {
+	ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 \
+		| grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true
+}
+ipv4_from_route() {
+	# Quelle der Default-Route – funktioniert auch ohne getifaddrs.
+	ip -4 route show default 2>/dev/null | awk '{for (i = 1; i <= NF; i++) if ($i == "src") { print $(i + 1); exit }}' || true
+}
+IPv4="$(ipv4_from_hostname_i)"
+[ -n "$IPv4" ] || IPv4="$(ipv4_from_ip_cmd)"
+[ -n "$IPv4" ] || IPv4="$(ipv4_from_route)"
 [ -n "$IPv4" ] || IPv4="127.0.0.1"
+if [ "$IPv4" = "127.0.0.1" ] && [ "${OFP_ALLOW_LOOPBACK_ONLY:-0}" != "1" ]; then
+	echo "update-hosts: WARNUNG: keine LAN-IPv4 gefunden – ALLOWED_HOSTS nur Loopback." >&2
+	echo "update-hosts: Prüfen: RestrictAddressFamilies=… AF_NETLINK in der Unit, 'ip -4 addr' im Container." >&2
+fi
 
 EXTRA_ALLOWED_HOSTS=""
 EXTRA_ORIGINS=""

@@ -34,7 +34,11 @@ ProtectKernelModules=yes
 ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# AF_NETLINK ist PFLICHT: update-hosts.sh ermittelt die CT-IP per `hostname -I`
+# (getifaddrs → Netlink). Ohne AF_NETLINK liefert das eine leere Liste, die IP
+# fällt auf 127.0.0.1 zurück, ALLOWED_HOSTS kennt nur Loopback und jeder
+# LAN-Zugriff endet in HTTP 400 DisallowedHost (Live-Grube 2026-12-07).
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 RestrictNamespaces=yes
 LockPersonality=yes
 ReadWritePaths=/var/lib/openfarmplanner /opt/openfarmplanner/source/backend

@@ -51,6 +51,7 @@ LOG_FILE="${LOG_FILE:-/var/log/openfarmplanner-setup.log}"
 ETC_DIR="${ETC_DIR:-/etc}"
 SYSTEMD_DIR="${SYSTEMD_DIR:-/etc/systemd/system}"
 NGINX_DIR="${NGINX_DIR:-/etc/nginx}"
+RUN_DIR="${RUN_DIR:-/run/openfarmplanner}"
 NGINX_LOG_DIR="${NGINX_LOG_DIR:-/var/log/nginx}"
 APT_CONF_DIR="${APT_CONF_DIR:-/etc/apt/apt.conf.d}"
 USR_LOCAL_BIN="${USR_LOCAL_BIN:-/usr/local/bin}"
@@ -502,6 +503,32 @@ step_systemd() {
 	systemctl enable "$SERVICE" >/dev/null 2>&1 || true
 	systemctl restart "$SERVICE"
 	c_ok "Dienst $SERVICE.service aktiviert und gestartet (Restart=always)."
+
+	# Selbsttest der IP-Ermittlung: hosts.env muss die LAN-IP enthalten, sonst
+	# antwortet Django aus dem LAN mit HTTP 400 (DisallowedHost). Der Dienst
+	# schreibt hosts.env beim Start (start-daphne.sh → update-hosts.sh).
+	local hl_file hl_ip hl_tries
+	hl_file="$RUN_DIR/hosts.env"
+	hl_ip=""
+	for hl_tries in $(seq 1 30); do
+		[ -r "$hl_file" ] || { sleep 1; continue; }
+		hl_ip="$(sed -n 's/^ALLOWED_HOSTS=//p' "$hl_file" | head -n1 || true)"
+		case ",$hl_ip," in
+		*,127.0.0.1,*) sleep 1 ;;
+		*) break ;;
+		esac
+	done
+	if [ -z "$hl_ip" ] || ! grep -qE '(^|,)[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(,|$)' <<<"$hl_ip"; then
+		c_err "Die CT-IP konnte nicht ermittelt werden – ALLOWED_HOSTS enthält keine LAN-Adresse."
+		c_err "Das Web-UI wäre nur von 127.0.0.1 erreichbar (LAN → HTTP 400 DisallowedHost)."
+		c_err "$hl_file:"
+		cat "$hl_file" >&2 2>/dev/null || c_err "(nicht lesbar)"
+		c_err "hostname -I im Container: '$(hostname -I 2>/dev/null || echo leer)'"
+		c_err "ip -4 addr: $(ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | tr '\n' ' ')"
+		c_err "Prüfen: RestrictAddressFamilies=… AF_NETLINK in der Unit."
+		exit 1
+	fi
+	c_ok "ALLOWED_HOSTS mit LAN-IP: $hl_ip"
 }
 
 step_nginx() {

@@ -46,7 +46,7 @@ set -Eeuo pipefail
 # ----------------------------------------------------------------- Variablen
 APP_ID="openfarmplanner"          # Dienstname, Systemuser, Installer-Dateiname
 APP_TITLE="OpenFarmPlanner"
-APP_VERSION_INSTALLER="1.0.1"     # Version dieses Installers
+APP_VERSION_INSTALLER="1.0.2"     # Version dieses Installers
 CT_HOSTNAME="openfarmplanner"     # Name des Containers
 SERVICE_NAME="openfarmplanner"
 BACKEND_PORT=8000                 # Daphne, nur 127.0.0.1 im Container
@@ -981,6 +981,22 @@ verify_installation() {
 		code="$(http_code_host "http://${IP}:${WEB_PORT}/api/health/")"
 		if [ "$code" = "200" ]; then
 			ok "Aus dem LAN erreichbar: http://${IP}:${WEB_PORT} (vom Host geprüft → HTTP 200)"
+		elif [ "$code" = "400" ]; then
+			# 400 = der Container ANTWORTET, Django lehnt aber den Host-Header ab
+			# (DisallowedHost) → ALLOWED_HOSTS kennt die LAN-IP nicht. Klassiker:
+			# update-hosts.sh konnte die IP nicht ermitteln (leeres hosts.env).
+			err "HTTP 400 vom Container – die App läuft, lehnt aber den Host-Header ab (Django DisallowedHost)."
+			err "Betroffene Einstellung: ALLOWED_HOSTS in /run/openfarmplanner/hosts.env (Dienst-Neustart nötig)."
+			err "--- hosts.env im Container ---"
+			timeout 20 pct exec "$id" -- cat /run/openfarmplanner/hosts.env >&2 2>/dev/null || err "(nicht lesbar)"
+			err "--- IP-Ermittlung im Container ---"
+			err "hostname -I  → '$(timeout 20 pct exec "$id" -- hostname -I 2>/dev/null || true)'"
+			err "ip -4 addr   → $(timeout 20 pct exec "$id" -- sh -c 'ip -4 -o addr show scope global 2>/dev/null | awk "{print \$4}"' 2>/dev/null || true)"
+			err "--- Unit (Adressfamilien) ---"
+			timeout 20 pct exec "$id" -- grep -h RestrictAddressFamilies /etc/systemd/system/openfarmplanner.service >&2 2>/dev/null || true
+			err "Reparatur:  ${ONE_LINER} --update --id $id"
+			err "Sofort:     pct exec $id -- systemctl restart openfarmplanner"
+			return 1
 		else
 			err "Vom Host NICHT erreichbar: http://${IP}:${WEB_PORT}/api/health → HTTP '${code}'"
 			err "Mögliche Ursachen: Firewall im Container (nft/iptables), PVE-Firewall auf der CT-NIC, falsche Bridge/IP."

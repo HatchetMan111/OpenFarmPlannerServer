@@ -134,7 +134,17 @@ exec)
 		echo "200"
 		;;
 	journalctl) echo "(mock journal)" ;;
-	cat) echo "version=v1.340.2"; echo "commit=76f85208e3847e3f6120b9dfbeb6b26ec740be3f" ;;
+	cat)
+		# 400-Diagnose liest /run/openfarmplanner/hosts.env; sonst Version.
+		case "$*" in
+		*hosts.env*) printf '%s\n' "${MOCK_HOSTS_ENV:-ALLOWED_HOSTS=openfarmplanner,localhost,127.0.0.1}" ;;
+		*) echo "version=v1.340.2"; echo "commit=76f85208e3847e3f6120b9dfbeb6b26ec740be3f" ;;
+		esac
+		;;
+	grep)
+		# 400-Diagnose: RestrictAddressFamilies aus der Unit zeigen.
+		echo "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX ${MOCK_AF_NETLINK:-AF_NETLINK}"
+		;;
 	sed) echo "${MOCK_URL:-http://10.0.0.55:8780}" ;;
 	*) ;;
 	esac
@@ -225,9 +235,11 @@ case "$url" in
 	name="${name%%\?*}"
 	if [ -n "$out" ]; then cp "$MOCK_FIX/$name" "$out"; else cat "$MOCK_FIX/$name"; fi ;;
 *10.0.0.55:8780* | *127.0.0.1:8780*)
-	# -o /dev/null (oder kein -o) → Code auf stdout, sonst Code in die Datei.
+	# Vom HOST geprüfter Zugriff (echter curl-Mock). MOCK_HOST_CODE trennt das
+	# vom In-Container-Check (pct-Mock) – so lässt sich der Live-Fall
+	# „innen 200, außen 400 DisallowedHost" nachstellen.
 	if [ "$out" = "/dev/null" ] || [ -z "$out" ]; then
-		printf '%s\n' "${MOCK_HEALTH_CODE:-200}"
+		printf '%s\n' "${MOCK_HOST_CODE:-200}"
 	else
 		printf '%s' "${MOCK_HEALTH_CODE:-200}" >"$out"
 	fi ;;
@@ -269,7 +281,7 @@ run_installer() {
 		# Optionale Lever aus der Aufrufer-Umgebung exportieren (Prefix-Zuweisungen
 		# wie MOCK_IP="" run_installer ... sind hier bereits sichtbar).
 		for v in MOCK_IP MOCK_MEM MOCK_SVC_FAIL MOCK_SVC_STATE MOCK_DNS_FAIL \
-			MOCK_HEALTH_CODE MOCK_HEALTH_BODY MOCK_URL FAIL_SPAWN MOCK_CURL_FAIL; do
+			MOCK_HEALTH_CODE MOCK_HEALTH_BODY MOCK_HOST_CODE MOCK_URL FAIL_SPAWN MOCK_CURL_FAIL; do
 			if [ -n "${!v+x}" ]; then export "$v"; fi
 		done
 		# Grube: im User-Namespace existiert /dev/tty, ist aber nicht bedienbar –
@@ -379,6 +391,13 @@ reset_state
 MOCK_SVC_FAIL=1 run_installer 1 --id 209; t "Service nicht aktiv → Exit 1"
 reset_state
 MOCK_HEALTH_BODY='{"status": "unavailable"}' run_installer 1 --id 210; t "API unready → Exit 1"
+reset_state
+# Live 2026-12-07: innen 200, vom Host 400 → Django DisallowedHost,
+# ALLOWED_HOSTS ohne LAN-IP (AF_NETLINK fehlte in RestrictAddressFamilies).
+MOCK_HOST_CODE=400 run_installer 1 --id 211; t "LAN-Zugriff 400 (DisallowedHost) → Exit 1"
+has_out "DisallowedHost"; t "400 wird als DisallowedHost benannt (nicht Firewall)"
+has_out "ALLOWED_HOSTS in /run/openfarmplanner/hosts.env"; t "400-Diagnose nennt ALLOWED_HOSTS/hosts.env"
+has_out "AF_NETLINK"; t "400-Diagnose zeigt die Unit-Adressfamilien"
 
 # --- Modi -------------------------------------------------------------------
 printf '\n-- Modi --\n'
