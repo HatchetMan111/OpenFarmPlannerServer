@@ -12,7 +12,7 @@ Anbauplanung für Gemüsebaubetriebe und SoLaWi vollständig lokal im LAN.
 ## Installation (Einzeiler auf dem Proxmox-Host als root)
 
 ```bash
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/OpenFarmPlanner-Proxmox/main/install/openfarmplanner.sh)"
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/OpenFarmPlannerServer/main/install/openfarmplanner.sh)"
 ```
 
 Das Script erstellt selbstständig den Container (nächste freie ID, Storage
@@ -50,7 +50,7 @@ danach selbst: Service aktiv, Web-UI antwortet (HTTP 200 auf `/` und
 ## Update
 
 ```bash
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/OpenFarmPlanner-Proxmox/main/install/openfarmplanner.sh)" -- --update
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/OpenFarmPlannerServer/main/install/openfarmplanner.sh)" -- --update
 ```
 
 `--update` ist idempotent: es aktualisiert den Code auf den gepinnten
@@ -61,7 +61,7 @@ Medien, Mails) bleiben erhalten.
 ## Deinstallieren
 
 ```bash
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/OpenFarmPlanner-Proxmox/main/install/openfarmplanner.sh)" -- --uninstall
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/OpenFarmPlannerServer/main/install/openfarmplanner.sh)" -- --uninstall
 ```
 
 Löscht den Container inklusive aller Daten (fragt vorher nach; `--yes` für
@@ -71,7 +71,7 @@ ohne Rückfrage). Vorher sichern mit `--backup`.
 
 ```bash
 # Sicherung auf den Host (SQLite konsistent, Medien, Mails, .env, Zugangsdaten)
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/OpenFarmPlanner-Proxmox/main/install/openfarmplanner.sh)" -- --backup
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/OpenFarmPlannerServer/main/install/openfarmplanner.sh)" -- --backup
 
 # Rücksicherung: Tarball in den Container schieben, entpacken, DB zurückspielen
 pct push <CTID> /root/openfarmplanner-backup-<stamp>.tar.gz /tmp/backup.tar.gz
@@ -89,7 +89,7 @@ Aufrufer-Stack, Setup-Log im Container, journalctl, Tool-Logs (apt/npm/build),
 Installer-Log – plus konkrete nächste Schritte. Volles Trace:
 
 ```bash
-OPENFARMPLANNER_TRACE=1 bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/OpenFarmPlanner-Proxmox/main/install/openfarmplanner.sh)"
+OPENFARMPLANNER_TRACE=1 bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/OpenFarmPlannerServer/main/install/openfarmplanner.sh)"
 # → Trace: /tmp/openfarmplanner-trace.log (Host), /root/openfarmplanner-trace.log (Container)
 ```
 

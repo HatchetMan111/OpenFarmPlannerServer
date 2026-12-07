@@ -1,6 +1,6 @@
 #!/bin/bash
 # =============================================================================
-#  OpenFarmPlanner-Proxmox – Mock-Harness für install/openfarmplanner.sh
+#  OpenFarmPlannerServer – Mock-Harness für install/openfarmplanner.sh
 #
 #  Führt den Host-Installer in einem User-Namespace (EUID 0, ohne echtes root)
 #  mit gefälschten Proxmox-/Netzwerk-Befehlen aus. Kein echter Container, kein
@@ -169,9 +169,13 @@ cat >"$MOCKBIN/pveam" <<'MOCK'
 echo "pveam $*" >>"$MOCK_CALLS"
 case "${1:-}" in
 list)
+	# REALISTISCH wie PVE 9: ZWEI Spalten (NAME + SIZE) mit Leerzeichen.
+	# Vorher hatte der Mock nur eine Spalte → der Live-Bug „pct create
+	# local:vztmpl/123.93MB" blieb im Harness unsichtbar.
 	# Absichtlich arm64 mit höherer Version zuerst: der Installer MUSS nach Host-Arch filtern.
-	echo "local:vztmpl/debian-13-standard_13.9-1_arm64.tar.zst"
-	echo "local:vztmpl/debian-13-standard_13.6-1_amd64.tar.zst"
+	printf '%s\n' \
+		"local:vztmpl/debian-13-standard_13.9-1_arm64.tar.zst    123.93MB" \
+		"local:vztmpl/debian-13-standard_13.6-1_amd64.tar.zst    121.20MB"
 	;;
 available)
 	echo "debian-13-standard_13.9-1_arm64.tar.zst 2026-01-01"
@@ -212,7 +216,7 @@ for a in "$@"; do
 	esac
 done
 case "$url" in
-*api.github.com/repos/HatchetMan111/OpenFarmPlanner-Proxmox/commits*)
+*api.github.com/repos/HatchetMan111/OpenFarmPlannerServer/commits*)
 	printf '{"sha": "0123456789abcdef0123456789abcdef01234567"}\n' ;;
 *api.github.com/repos/OpenFarmPlanner/planner/releases/latest*)
 	printf '{"tag_name": "v9.9.9"}\n' ;;
@@ -300,6 +304,7 @@ set_ct_name() {
 }
 
 has_out() { if grep -qF -- "$1" "$OUT"; then CASE_OK=1; else CASE_OK=0; fi; }
+no_out() { if ! grep -qF -- "$1" "$OUT"; then CASE_OK=1; else CASE_OK=0; fi; }
 has_calls() { if grep -qF -- "$1" "$CALLS"; then CASE_OK=1; else CASE_OK=0; fi; }
 no_calls() { if ! grep -qF -- "$1" "$CALLS"; then CASE_OK=1; else CASE_OK=0; fi; }
 t() { if [ "$CASE_OK" = 1 ]; then ok "$1"; else bad "$1"; fi; }
@@ -309,7 +314,7 @@ printf '\n== OpenFarmPlanner-Installer Mock-Harness ==\n'
 # --- Argumente ---------------------------------------------------------------
 printf '\n-- Argumente --\n'
 run_installer 0 --help; t "--help zeigt Einzeiler und Optionen (Exit 0)"
-has_out "raw.githubusercontent.com/HatchetMan111/OpenFarmPlanner-Proxmox/main/install/openfarmplanner.sh"; t "Einzeiler im Hilfetext"
+has_out "raw.githubusercontent.com/HatchetMan111/OpenFarmPlannerServer/main/install/openfarmplanner.sh"; t "Einzeiler im Hilfetext"
 run_installer 1 --quatsch; t "unbekannte Option → Exit 1"
 has_out "Unbekannte Option"; t "unbekannte Option wird benannt"
 run_installer 1 --cores; t "--cores ohne Wert → Exit 1"
@@ -331,6 +336,10 @@ cp "$OUT" "$WORK/install-debug.out" 2>/dev/null || true
 has_calls "pct create 102 "; t "nächste freie ID 102 (100/101 belegt)"
 has_calls "--rootfs local-lvm:8"; t "rootfs auf dem Thin-Pool local-lvm"
 has_calls "local:vztmpl/debian-13-standard_13.6-1_amd64.tar.zst"; t "Template nach Host-Arch gefiltert (amd64)"
+has_out "157"; t "Thin-Pool-Größe korrekt geparst (157 GB statt 0.0 – pvesm 2-Token-Grube)"
+no_out "Thin-Pool, 0"; t "Thin-Pool meldet NICHT 0 GB frei"
+no_out "123.93MB"; t "Template-Name enthält KEINE Größenangabe (pveam 2-Spalten-Grube)"
+has_out "Storage: local-lvm"; t "Storage-Wahl nennt local-lvm"
 no_calls "arm64"; t "arm64-Template wird NICHT verwendet"
 has_calls "--onboot 1"; t "onboot=1 gesetzt"
 has_calls "--features nesting=1"; t "nesting=1 gesetzt"

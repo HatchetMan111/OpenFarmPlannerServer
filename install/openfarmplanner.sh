@@ -11,7 +11,7 @@
 #    Web-UI:   http://<CT-IP>:8780  (nginx: PWA + Reverse-Proxy)
 #
 #  Einzeiler (auf dem Proxmox-Host als root):
-#    bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/OpenFarmPlanner-Proxmox/main/install/openfarmplanner.sh)"
+#    bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/OpenFarmPlannerServer/main/install/openfarmplanner.sh)"
 #
 #  Optionen:
 #    --id <CTID>          Container-ID (Standard: nächste freie ID)
@@ -37,7 +37,7 @@
 #    --help               Hilfe anzeigen
 #
 #  Volles Trace (jeder Befehl) bei Installationsproblemen:
-#    OPENFARMPLANNER_TRACE=1 bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/OpenFarmPlanner-Proxmox/main/install/openfarmplanner.sh)"
+#    OPENFARMPLANNER_TRACE=1 bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/OpenFarmPlannerServer/main/install/openfarmplanner.sh)"
 #    → Trace: /tmp/openfarmplanner-trace.log (Host) und /root/openfarmplanner-trace.log (Container)
 # =============================================================================
 
@@ -46,19 +46,19 @@ set -Eeuo pipefail
 # ----------------------------------------------------------------- Variablen
 APP_ID="openfarmplanner"          # Dienstname, Systemuser, Installer-Dateiname
 APP_TITLE="OpenFarmPlanner"
-APP_VERSION_INSTALLER="1.0.0"     # Version dieses Installers
+APP_VERSION_INSTALLER="1.0.1"     # Version dieses Installers
 CT_HOSTNAME="openfarmplanner"     # Name des Containers
 SERVICE_NAME="openfarmplanner"
 BACKEND_PORT=8000                 # Daphne, nur 127.0.0.1 im Container
 
 # Dieses Repo (Installer + Deploy-Dateien)
-REPO_SLUG="HatchetMan111/OpenFarmPlanner-Proxmox"
+REPO_SLUG="HatchetMan111/OpenFarmPlannerServer"
 REPO_RAW="https://raw.githubusercontent.com/${REPO_SLUG}"
 REPO_URL="https://github.com/${REPO_SLUG}"
 BRANCH="main"
 # Einziger Ort, an dem der Einzeiler steht (single-quoted, damit er 1:1 gedruckt wird).
 # shellcheck disable=SC2016
-ONE_LINER='bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/OpenFarmPlanner-Proxmox/main/install/openfarmplanner.sh)"'
+ONE_LINER='bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/OpenFarmPlannerServer/main/install/openfarmplanner.sh)"'
 
 # Upstream: OpenFarmPlanner, gepinnt auf ein Release (Tag → Commit).
 UPSTREAM_SLUG="OpenFarmPlanner/planner"
@@ -521,14 +521,18 @@ template_pattern() { echo "debian-13-standard[_0-9.-]*_${1}\.tar\.zst"; }
 find_template() {
 	local arch="$1" pattern name
 	pattern="$(template_pattern "$arch")"
-	# 1) lokaler Cache ("local:vztmpl/NAME" → nur den Dateinamen behalten)
-	name="$(pveam list local 2>/dev/null | grep -E "$pattern" | sort -rV | head -n1 | awk '{print $NF}' | xargs -r basename 2>/dev/null || true)"
+	# Grube (Live 2026-12-07): `pveam list` druckt ZWEI Spalten (NAME + SIZE).
+	# `awk '{print $NF}'` lieferte „123.93MB" → pct create: "unable to parse
+	# directory volume name 'vztmpl/123.93MB'". Der Dateiname wird deshalb
+	# direkt per grep -oE extrahiert (Pattern ist auf den ganzen Namen geankert).
+	# 1) lokaler Cache
+	name="$(pveam list local 2>/dev/null | grep -oE "$pattern" | sort -rV | head -n1 || true)"
 	if [ -n "$name" ]; then
 		echo "cache:$name"
 		return 0
 	fi
-	# 2) Katalog (Spalten variieren → Name = letzte Spalte)
-	name="$(pveam available 2>/dev/null | grep -E "$pattern" | sort -rV | head -n1 | awk '{print $NF}' || true)"
+	# 2) Katalog
+	name="$(pveam available 2>/dev/null | grep -oE "$pattern" | sort -rV | head -n1 || true)"
 	if [ -n "$name" ]; then
 		echo "download:$name"
 		return 0
@@ -587,8 +591,11 @@ provide_template() {
 # ----------------------------------------------------------------- Storage-Wahl
 # "Name Typ Verfügbar(GB)" aller AKTIVEN Storages mit rootfs-Content.
 # `pvesm status`-Spalten variieren je nach PVE-Version (Bytes oder
-# human-readable "157.00 GiB") → Position aus dem Header ableiten, Einheiten
-# tolerieren. Kein python/jq auf dem Host voraussetzen.
+# human-readable). Grube (Live 2026-12-07): neuere PVE schreibt "157.00 GiB"
+# MIT Leerzeichen → Zahl und Einheit sind ZWEI Felder, dadurch verschiebt sich
+# der Header-Spaltenindex ("Available" steht dann auf dem Used-Wert) und der
+# Thin-Pool meldete "0.0 GB frei". Available ist IMMER die letzte Spalte →
+# von hinten lesen: $(NF-1) + $NF, falls $NF eine Einheit ist.
 storage_table() {
 	local raw
 	raw="$(pvesm status --content rootdir 2>/dev/null || true)"
@@ -607,8 +614,12 @@ storage_table() {
 			if (u ~ /^P/) return n * 1048576
 			return n / 1073741824
 		}
-		NR == 1 { acol = 0; for (i = 1; i <= NF; i++) if ($i ~ /^Avail/) acol = i; if (!acol) acol = 6; next }
-		NF >= 3 && $3 == "active" { printf "%s %s %.1f\n", $1, $2, to_gb($acol) }
+		NR == 1 { next }
+		NF >= 3 && $3 == "active" {
+			if ($NF ~ /^[KMGTPE]i?B?$/) v = $(NF - 1) $NF   # "157.00" + "GiB"
+			else v = $NF                                     # "157.00GiB" oder Bytes
+			printf "%s %s %.1f\n", $1, $2, to_gb(v)
+		}
 	' <<<"$raw"
 }
 

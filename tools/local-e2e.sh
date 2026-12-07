@@ -1,6 +1,6 @@
 #!/bin/bash
 # =============================================================================
-#  OpenFarmPlanner-Proxmox – lokaler End-to-End-Test OHNE Container
+#  OpenFarmPlannerServer – lokaler End-to-End-Test OHNE Container
 #
 #  Prüft genau die Dateien aus deploy/ (nginx-Server-Block, Start-Wrapper,
 #  Mail-Backend, Host-Ermittlung) gegen das echte, gebaute OpenFarmPlanner:

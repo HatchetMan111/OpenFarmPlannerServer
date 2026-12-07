@@ -1,6 +1,6 @@
 [Unit]
 Description=OpenFarmPlanner - Django-Backend (Daphne/ASGI, lauscht nur auf 127.0.0.1:8000)
-Documentation=https://github.com/HatchetMan111/OpenFarmPlanner-Proxmox
+Documentation=https://github.com/HatchetMan111/OpenFarmPlannerServer
 After=network-online.target
 Wants=network-online.target
 # Restart=always soll auch nach einer Crash-Serie nicht aufgeben.

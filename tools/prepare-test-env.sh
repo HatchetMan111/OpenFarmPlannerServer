@@ -1,6 +1,6 @@
 #!/bin/bash
 # =============================================================================
-#  OpenFarmPlanner-Proxmox – lokale Testumgebung aufbauen (ohne Container)
+#  OpenFarmPlannerServer – lokale Testumgebung aufbauen (ohne Container)
 #
 #  Baut alles, was tools/local-e2e.sh braucht:
 #    $DEST/src      OpenFarmPlanner-Quellcheckout (gepinnt) + gebautes frontend/dist
