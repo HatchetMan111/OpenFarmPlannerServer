@@ -121,6 +121,16 @@ exec)
 			-o) prev="-o" ;;
 			esac
 		done
+		if [[ " $* " == *"/api/auth/csrf"* ]]; then
+			# Cookie-Check: MOCK_CSRF_COOKIE steuert Secure-Flag/Fehlen.
+			if [ -n "${MOCK_CSRF_COOKIE+x}" ] && [ -z "$MOCK_CSRF_COOKIE" ]; then
+				printf 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n'
+			else
+				printf 'HTTP/1.1 200 OK\r\nSet-Cookie: %s\r\n\r\n' \
+					"${MOCK_CSRF_COOKIE:-csrftoken=abc123; Path=/; SameSite=Lax}"
+			fi
+			exit 0
+		fi
 		if [[ " $* " == *"/api/health"* ]]; then
 			if [ "$out" = "/dev/null" ]; then
 				echo "${MOCK_HEALTH_CODE:-200}"
@@ -281,7 +291,7 @@ run_installer() {
 		# Optionale Lever aus der Aufrufer-Umgebung exportieren (Prefix-Zuweisungen
 		# wie MOCK_IP="" run_installer ... sind hier bereits sichtbar).
 		for v in MOCK_IP MOCK_MEM MOCK_SVC_FAIL MOCK_SVC_STATE MOCK_DNS_FAIL \
-			MOCK_HEALTH_CODE MOCK_HEALTH_BODY MOCK_HOST_CODE MOCK_URL FAIL_SPAWN MOCK_CURL_FAIL; do
+			MOCK_HEALTH_CODE MOCK_HEALTH_BODY MOCK_HOST_CODE MOCK_CSRF_COOKIE MOCK_URL FAIL_SPAWN MOCK_CURL_FAIL; do
 			if [ -n "${!v+x}" ]; then export "$v"; fi
 		done
 		# Grube: im User-Namespace existiert /dev/tty, ist aber nicht bedienbar –
@@ -398,6 +408,23 @@ MOCK_HOST_CODE=400 run_installer 1 --id 211; t "LAN-Zugriff 400 (DisallowedHost)
 has_out "DisallowedHost"; t "400 wird als DisallowedHost benannt (nicht Firewall)"
 has_out "ALLOWED_HOSTS in /run/openfarmplanner/hosts.env"; t "400-Diagnose nennt ALLOWED_HOSTS/hosts.env"
 has_out "AF_NETLINK"; t "400-Diagnose zeigt die Unit-Adressfamilien"
+
+# --- CSRF-Cookie (Login/Consent ueber http://) -------------------------------
+printf '\n-- CSRF-Cookie --\n'
+reset_state
+# Live 2026-12-07: DEBUG=False setzt hart CSRF_COOKIE_SECURE=True; ueber http://
+# verwirft der Browser den Cookie → jeder POST scheitert ("Anfrage fehlgeschlagen").
+MOCK_CSRF_COOKIE='csrftoken=abc; Path=/; SameSite=Lax; Secure' run_installer 1 --id 212
+t "CSRF-Cookie MIT Secure über http → Exit 1"
+has_out "Secure-Flag"; t "Secure-Cookie wird als Login-Blocker benannt"
+has_out "proxy_cookie_flags"; t "Diagnose nennt proxy_cookie_flags"
+reset_state
+MOCK_CSRF_COOKIE='' run_installer 1 --id 213; t "fehlender CSRF-Cookie → Exit 1"
+has_out "CSRF-Cookie fehlt"; t "fehlender Cookie wird benannt"
+reset_state
+MOCK_CSRF_COOKIE='csrftoken=abc; Path=/; SameSite=Lax' run_installer 0 --id 214
+t "CSRF-Cookie ohne Secure → Installation grün"
+has_out "CSRF-Cookie ohne Secure-Flag"; t "grüner Cookie-Check wird gemeldet"
 
 # --- Modi -------------------------------------------------------------------
 printf '\n-- Modi --\n'

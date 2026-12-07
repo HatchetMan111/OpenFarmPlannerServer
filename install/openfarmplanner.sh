@@ -46,7 +46,7 @@ set -Eeuo pipefail
 # ----------------------------------------------------------------- Variablen
 APP_ID="openfarmplanner"          # Dienstname, Systemuser, Installer-Dateiname
 APP_TITLE="OpenFarmPlanner"
-APP_VERSION_INSTALLER="1.0.2"     # Version dieses Installers
+APP_VERSION_INSTALLER="1.0.3"     # Version dieses Installers
 CT_HOSTNAME="openfarmplanner"     # Name des Containers
 SERVICE_NAME="openfarmplanner"
 BACKEND_PORT=8000                 # Daphne, nur 127.0.0.1 im Container
@@ -961,6 +961,26 @@ verify_installation() {
 		err "Web-UI antwortet mit HTTP '${code}' (erwartet 200)."
 		return 1
 	fi
+
+	# Login/Consent/Registrierung sind POSTs und brauchen ein Cookie, das der
+	# Browser ueber http:// auch SPEICHERT. Upstream setzt bei DEBUG=False hart
+	# Secure; nginx entfernt das Flag (proxy_cookie_flags). Hier pruefen, dass es
+	# wirklich weg ist – sonst scheitert spaeter jeder POST still im Browser.
+	local cookie_line
+	cookie_line="$(timeout 25 pct exec "$id" -- curl -sS -D - -o /dev/null --max-time 15 \
+		"http://127.0.0.1:${WEB_PORT}/api/auth/csrf/" 2>/dev/null | grep -i '^set-cookie: *csrftoken=' | head -n1 || true)"
+	if [ -z "$cookie_line" ]; then
+		err "Der CSRF-Cookie fehlt (GET /api/auth/csrf/ setzt keinen csrftoken)."
+		return 1
+	fi
+	if grep -qi '; *secure' <<<"$cookie_line"; then
+		err "Der CSRF-Cookie traegt noch das Secure-Flag – ueber http:// verwirft ihn der Browser,"
+		err "jeder POST (Login, Registrierung, Consent) scheitert dann mit 'Anfrage fehlgeschlagen'."
+		err "Betroffen: proxy_cookie_flags im nginx-Server-Block (/etc/nginx/sites-available/openfarmplanner)."
+		err "Cookie: ${cookie_line}"
+		return 1
+	fi
+	ok "CSRF-Cookie ohne Secure-Flag – Login/Consent funktionieren ueber http://"
 	ver="$(installed_version "$id")"
 	if [[ "$APP_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
 		if [ "$(sed -n 's/^commit=//p' <<<"$ver")" = "$APP_COMMIT" ]; then
